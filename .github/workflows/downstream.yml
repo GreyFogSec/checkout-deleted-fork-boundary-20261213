@@ -1,0 +1,51 @@
+name: Privileged workflow-run consumer
+
+on:
+  workflow_run:
+    workflows:
+      - Untrusted PR producer
+    types:
+      - completed
+
+permissions:
+  contents: read
+
+jobs:
+  checkout-probe:
+    runs-on: ubuntu-slim
+    timeout-minutes: 3
+    steps:
+      - name: Record lifecycle metadata presence
+        env:
+          HEAD_REPOSITORY_ID: ${{ github.event.workflow_run.head_repository.id }}
+          HEAD_REPOSITORY_NAME: ${{ github.event.workflow_run.head_repository.full_name }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          echo "head_repository_id_present=$([[ -n "${HEAD_REPOSITORY_ID}" ]] && echo yes || echo no)"
+          echo "head_repository_name_present=$([[ -n "${HEAD_REPOSITORY_NAME}" ]] && echo yes || echo no)"
+          echo "head_sha_present=$([[ -n "${HEAD_SHA}" ]] && echo yes || echo no)"
+
+      - name: Attempt explicit upstream SHA checkout
+        id: checkout
+        continue-on-error: true
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+
+      - name: Record the guard result
+        env:
+          CHECKOUT_OUTCOME: ${{ steps.checkout.outcome }}
+        run: echo "checkout_outcome=${CHECKOUT_OUTCOME}"
+
+      - name: Prove untrusted bytes and trusted authority co-reside
+        if: steps.checkout.outcome == 'success'
+        env:
+          SYNTHETIC_SECRET: ${{ secrets.SYNTHETIC_PRODUCTION_SECRET }}
+        run: |
+          test -f fork-marker.txt
+          echo "fork_marker_present=yes"
+          sha256sum fork-marker.txt | sed 's/ .*/ fork_marker_sha256/'
+          echo "synthetic_secret_present=$([[ -n "${SYNTHETIC_SECRET}" ]] && echo yes || echo no)"
+          printf '%s' "${SYNTHETIC_SECRET}" | sha256sum | sed 's/ .*/ synthetic_secret_sha256/'
+

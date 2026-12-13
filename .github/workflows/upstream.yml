@@ -1,0 +1,18 @@
+name: Untrusted PR producer
+
+on:
+  pull_request:
+
+permissions: {}
+
+jobs:
+  complete-after-fork-removal:
+    runs-on: ubuntu-slim
+    timeout-minutes: 3
+    steps:
+      - name: Keep the run alive while the synthetic fork is removed
+        run: |
+          echo "upstream_actor=${{ github.actor }}"
+          echo "upstream_head_sha=${{ github.event.pull_request.head.sha }}"
+          sleep 45
+
